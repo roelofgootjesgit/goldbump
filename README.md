@@ -53,6 +53,35 @@ Bron: [Maelumatii gold history](https://www.maelumatii.com/en/gold-history-data/
 | `reversalScore` / `alwaysHigherScore` | Trefferfractie, of `null` |
 | `differencePp` | Verschil in procentpunten, of `null` |
 
+## Dukascopy lokale validatie
+
+Aparte lokale kern voor bid/ask-quotes. De bestaande demo, v0.2-evaluatie en omkeer-CLI blijven ongewijzigd. Alleen het geteste formaat `timestamp,bid,ask` met UTC-tijden eindigend op `Z` wordt gelezen.
+
+```bash
+node scripts/evaluate-dukascopy.js data/dukascopy-fictief.csv
+node scripts/evaluate-dukascopy.js data/dukascopy-fictief.csv --html local-data/rapport.html
+node scripts/prediction-log.js record --csv data/dukascopy-fictief.csv --log local-data/predictions.jsonl --recorded-at 2026-03-10T22:00:00.000Z
+node scripts/prediction-log.js score --csv data/dukascopy-fictief-vervolg.csv --log local-data/predictions.jsonl --scored-at 2026-03-11T22:00:00.000Z
+node scripts/prediction-log.js verify --log local-data/predictions.jsonl
+```
+
+Open `local-data/rapport.html` daarna lokaal in de browser. Het rapport gebruikt geen externe scripts of netwerkverzoeken. Echte exports horen in `local-data/` en niet in Git.
+
+De CLI aggregeert per UTC-dag de laatste quote vóór de volgende daggrens, filtert het venster 2025-12-20 t/m 2026-12-19 zonder weekendaanvulling, en vergelijkt de vaste omkeerregel met altijd hoger. Het kostenscenario gebruikt de eerste quote na het signaal en de laatste latere quote van de doeldag. Spread zit in bid/ask en wordt niet dubbel afgetrokken.
+
+De meegeleverde Dukascopy-bestanden zijn **fictief**. Er is in deze bouwstap geen geverifieerd Dukascopy-bronbestand; de echte toets blijft open. Zie [docs/DUKASCOPY_PROTOCOL.md](docs/DUKASCOPY_PROTOCOL.md).
+
+| Veld | Betekenis |
+| --- | --- |
+| `inputSha256` | SHA-256 van de oorspronkelijke bestandsbytes |
+| `duplicateTimestamps` | Identieke dubbele tijdstempels |
+| `missingDates` | UTC-dagen zonder slot tussen eerste en laatste geselecteerde dag |
+| `reversalHits` / `alwaysHigherHits` | Treffers op dezelfde dagen |
+| `differencePp` | Verschil in procentpunten, of `null` |
+| `costs.pnlBeforeCosts` / `costs.pnlAfterCosts` | Som van het simulatiescenario |
+| `realSourceTest.status` | `open` zolang geen geverifieerd bronbestand is getoetst |
+| `futureWindow` | Vooraf gepland venster 2026-12-20 t/m 2027-12-19, nog open |
+
 ## CSV-formaat
 
 UTF-8 met kop:
@@ -111,9 +140,10 @@ node --test tests/*.test.js
 node tests/browser-check.js
 node scripts/evaluate.js data/demo-fictief.csv
 node scripts/evaluate-reversal.js data/omkeer-fictief.csv
+node scripts/evaluate-dukascopy.js data/dukascopy-fictief.csv
 ```
 
-De Node-tests dekken de parser, de browserberekening, de vaste evaluatie-uitkomst, de omkeerhypothese, omgekeerde rijvolgorde, gewijzigde latere rijen, acht en negen rijen, gelijke vorige en volgende prijzen, nul beoordeelbare dagen, fouten met regelnummer en determinisme. `browser-check.js` opent `index.html` via `file://` in headless Chrome, laadt de demo, een geldig CSV-bestand en daarna een ongeldig bestand.
+De Node-tests dekken de parser, de browserberekening, de vaste evaluatie-uitkomst, de omkeerhypothese, de Dukascopy-UTC-invoer, dagaggregatie, kosten, voorspellingenlog, omgekeerde rijvolgorde, gewijzigde latere rijen, acht en negen rijen, gelijke vorige en volgende prijzen, nul beoordeelbare dagen, fouten met regelnummer en determinisme. `browser-check.js` opent `index.html` via `file://` in headless Chrome, laadt de demo, een geldig CSV-bestand en daarna een ongeldig bestand.
 
 Handmatige browsercontrole:
 
@@ -131,9 +161,12 @@ Handmatige browsercontrole:
 - De holdout is een beschrijvende latere periode, geen onafhankelijk winstbewijs.
 - Deze versie gebruikt fictieve fixtures. Een echte markttest vraagt een vooraf gekozen historische reeks met bron, tijdzone, dagdefinitie en gebruiksrechten.
 - De omkeerhypothese is één verkennende richtingstoets. Indicatieve snapshots zijn geen uitvoerbewijs. Een positief resultaat vraagt een nieuwe onafhankelijke bevestiging.
+- De Dukascopy-kern leest alleen het geteste UTC-CSV-formaat. Widget- of `.bi5`-bestanden worden niet rechtstreeks ondersteund. Zonder geverifieerd lokaal bronbestand is de echte Dukascopy-toets niet gedraaid.
+- Het kostenscenario is een simulatie met vaste aannames, geen uitvoerbewijs.
 
 ## Project
 
 Sprint 1: [issue #1](https://github.com/roelofgootjesgit/goldbump/issues/1), [docs/SPRINT_PLAN.md](docs/SPRINT_PLAN.md).  
 Sprint 2: [issue #3](https://github.com/roelofgootjesgit/goldbump/issues/3), [docs/SPRINT_2.md](docs/SPRINT_2.md), [docs/EVALUATION_PROTOCOL.md](docs/EVALUATION_PROTOCOL.md).  
-Omkeerhypothese: [issue #6](https://github.com/roelofgootjesgit/goldbump/issues/6), [docs/REVERSAL_PROTOCOL.md](docs/REVERSAL_PROTOCOL.md).
+Omkeerhypothese: [issue #6](https://github.com/roelofgootjesgit/goldbump/issues/6), [docs/REVERSAL_PROTOCOL.md](docs/REVERSAL_PROTOCOL.md).  
+Dukascopy lokale validatie: [issue #8](https://github.com/roelofgootjesgit/goldbump/issues/8), [docs/DUKASCOPY_WORKPLAN.md](docs/DUKASCOPY_WORKPLAN.md), [docs/DUKASCOPY_PROTOCOL.md](docs/DUKASCOPY_PROTOCOL.md).
