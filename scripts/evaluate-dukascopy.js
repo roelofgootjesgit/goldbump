@@ -7,7 +7,7 @@ const { evaluateBytes } = require("../js/dukascopy.js");
 const { renderHtmlReport } = require("../js/dukascopy-report.js");
 
 function usage() {
-  return "Gebruik: node scripts/evaluate-dukascopy.js <csv-bestand> [--html <uitvoer.html>] [--source-label <tekst>]";
+  return "Gebruik: node scripts/evaluate-dukascopy.js <csv-bestand> [--html <uitvoer.html>] [--source-label <tekst>] [--commission <usd>] [--slippage <usd>]";
 }
 
 function writeError(message) {
@@ -30,6 +30,8 @@ function parseArgs(argv) {
     filePath: null,
     htmlPath: null,
     sourceLabel: null,
+    commission: 0,
+    slippage: 0,
   };
   for (let i = 2; i < argv.length; i += 1) {
     const token = argv[i];
@@ -40,6 +42,13 @@ function parseArgs(argv) {
     }
     if (token === "--source-label") {
       args.sourceLabel = argv[i + 1] || null;
+      i += 1;
+      continue;
+    }
+    if (token === "--commission" || token === "--slippage") {
+      const value = argv[i + 1];
+      if (!value || !/^\d+(?:\.\d+)?$/.test(value) || !Number.isFinite(Number(value))) return null;
+      args[token.slice(2)] = Number(value);
       i += 1;
       continue;
     }
@@ -72,6 +81,7 @@ function main(argv) {
 
   const result = evaluateBytes(bytes, {
     sourceLabel: args.sourceLabel || undefined,
+    costs: { commissionUsdPerOuncePerSide: args.commission, slippageUsdPerOuncePerSide: args.slippage },
   });
   if (!result.ok) {
     writeError(formatError(result.error));
