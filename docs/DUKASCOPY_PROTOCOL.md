@@ -71,12 +71,12 @@ Op de middenprijs van het UTC-dagslot, dezelfde regel als in [REVERSAL_PROTOCOL.
 
 ## Kostenscenario
 
-Aparte simulatie, alleen op beoordeelde signaaldagen:
+Aparte simulatie op alle signaaldagen met een volgende waarneming. Ook gelijke toekomstige slotprijzen tellen mee, om selectie achteraf te voorkomen:
 
-- Instap: eerste geldige quote strikt na het signaalslot.
-- Uitstap: laatste geldige quote van de doeldag strikt na de instap.
-- Commissie: `0` USD per ounce per zijde.
-- Slippage: `0` USD per ounce per zijde.
+- Instap: eerste geldige quote vanaf de UTC-daggrens na de signaaldag, op de eerstvolgende waargenomen dag.
+- Uitstap: eerste geldige quote vanaf de UTC-daggrens na de doeldag, maximaal 72 uur later. Anders ontbreekt de uitvoerquote. Dit kan afwijken van de richtingstoets op dagsloten.
+- Commissie: standaard `0` USD per ounce per zijde, instelbaar met `--commission`.
+- Slippage: standaard `0` USD per ounce per zijde, instelbaar met `--slippage`.
 - Long: koop ask, verkoop bid. Short: verkoop bid, koop ask.
 - Vóór kosten: middenprijsverschil in de voorspelde richting.
 - Na kosten: bid/ask-uitvoering plus commissie en slippage. De spread zit al in bid en ask en wordt niet nogmaals afgetrokken.
@@ -90,7 +90,10 @@ De simulatie is geen bewijs van uitvoerbaarheid.
 - Voorspellingenlog: lokale JSONL, append-only, met ketenhash.
 - Een score voegt een nieuw record toe. Eerdere regels blijven ongewijzigd.
 - Vooraf gepland, nog niet bekeken venster: `2026-12-20` tot en met `2027-12-19`.
-- Die toekomstige evaluatie blijft open tot nieuwe lokale gegevens beschikbaar zijn.
+- Registreer een signaal op de eerstvolgende UTC-dag, met alleen voltooide dagen in de invoer. Beoordeling wacht tot de volgende waargenomen UTC-dag volledig voorbij is en controleert de eerder vastgelegde signaalgegevens.
+- De CLI gebruikt standaard de lokale klok. Een expliciete tijd is bedoeld voor lokale tests en kan worden vervalst. Een hashketen toont wijzigingen alleen ten opzichte van een apart bewaarde, vertrouwde hash. Hij bewijst zelfstandig geen registratietijd of herkomst.
+- De CLI voegt regels toe onder een exclusief lokaal slot. Na een crash kan een slotbestand achterblijven. Controleer of geen proces meer schrijft voordat je het verwijdert.
+- Die toekomstige evaluatie blijft open tot nieuwe lokale gegevens beschikbaar zijn. Datagaten kunnen de eerstvolgende waargenomen dag veranderen.
 
 ## Echte toets
 
