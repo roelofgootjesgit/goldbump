@@ -49,8 +49,6 @@ function emptyPart(label) {
     goudkompasScore: null,
     alwaysHigherScore: null,
     differencePp: null,
-    smallSampleWarning: true,
-    warning: "Minder dan 30 beoordeelde dagen in dit deel.",
   };
 }
 
@@ -98,9 +96,23 @@ function addComparison(part, comparison) {
 function indexByDate(rows) {
   const map = Object.create(null);
   for (let i = 0; i < rows.length; i += 1) {
-    map[rows[i].date] = i;
+    const date = rows[i] && rows[i].date;
+    if (typeof date !== "string" || date === "") {
+      return fail("Elke waarneming moet een datum hebben.");
+    }
+    if (Object.prototype.hasOwnProperty.call(map, date)) {
+      return fail(
+        "Dubbele datum " +
+          date +
+          " in de evaluatiereeks. De parser sluit dubbele datums al uit; evaluateRows vereist unieke datums."
+      );
+    }
+    map[date] = i;
   }
-  return map;
+  return {
+    ok: true,
+    map: map,
+  };
 }
 
 function fail(message, line) {
@@ -123,13 +135,22 @@ function evaluateRows(rows, inputSha256) {
 
   const analysis = analyze(list);
   const splitIndex = splitIndexFor(list.length);
-  const dates = indexByDate(list);
+  const indexed = indexByDate(list);
+  if (!indexed.ok) {
+    return indexed;
+  }
+  const dates = indexed.map;
   const first = emptyPart("eerste deel");
   const holdout = emptyPart("holdout");
 
   for (let i = 0; i < analysis.comparisons.length; i += 1) {
     const comparison = analysis.comparisons[i];
     const signalIndex = dates[comparison.signalDate];
+    if (typeof signalIndex !== "number") {
+      return fail(
+        "Signaaldatum " + comparison.signalDate + " ontbreekt in de evaluatiereeks."
+      );
+    }
     const targetIndex = signalIndex + 1;
     const part = targetIndex < splitIndex ? first : holdout;
     addComparison(part, comparison);

@@ -13,6 +13,17 @@ function writeError(message) {
   process.stderr.write(message + "\n");
 }
 
+function formatError(error) {
+  const message =
+    error && typeof error.message === "string" && error.message
+      ? error.message
+      : "Ongeldige invoer.";
+  if (error && error.line != null && !/^Regel \d+:/.test(message)) {
+    return "Regel " + error.line + ": " + message;
+  }
+  return message;
+}
+
 function main(argv) {
   const filePath = argv[2];
   if (!filePath) {
@@ -33,14 +44,7 @@ function main(argv) {
 
   const result = evaluateBytes(bytes);
   if (!result.ok) {
-    const line = result.error.line;
-    const prefix = line == null ? "" : "Regel " + line + ": ";
-    const message = result.error.message;
-    if (line != null && message.indexOf("Regel " + line) === 0) {
-      writeError(message);
-    } else {
-      writeError(prefix + message);
-    }
+    writeError(formatError(result.error));
     process.exitCode = 1;
     return;
   }

@@ -104,6 +104,34 @@ describe("historische evaluatie", () => {
   });
 
   it("geeft bij omgekeerde volgorde dezelfde scores en datums", () => {
+    const demoParsed = parseCsv(fs.readFileSync(DEMO, "utf8"));
+    const reversedParsed = parseCsv(fs.readFileSync(REVERSED, "utf8"));
+    assert.equal(demoParsed.ok, true, demoParsed.error && demoParsed.error.message);
+    assert.equal(
+      reversedParsed.ok,
+      true,
+      reversedParsed.error && reversedParsed.error.message
+    );
+    const demoRows = demoParsed.rows.map((row) => [row.date, row.close]);
+    const reversedFileOrder = fs
+      .readFileSync(REVERSED, "utf8")
+      .trim()
+      .split(/\r\n|\n|\r/)
+      .slice(1)
+      .map((line) => {
+        const [date, close] = line.split(",");
+        return [date, Number(close)];
+      });
+    assert.deepEqual(
+      reversedFileOrder,
+      demoRows.slice().reverse(),
+      "data/geldig-upload.csv moet de omgekeerde rijen van data/demo-fictief.csv bevatten"
+    );
+    assert.deepEqual(
+      reversedParsed.rows.map((row) => [row.date, row.close]),
+      demoRows
+    );
+
     const original = evaluateFile(DEMO);
     const reversed = evaluateFile(REVERSED);
     assert.equal(reversed.ok, true);
@@ -114,6 +142,15 @@ describe("historische evaluatie", () => {
     );
     assert.deepEqual(reversed.report.parts, original.report.parts);
     assert.notEqual(reversed.report.inputSha256, original.report.inputSha256);
+  });
+
+  it("weigert dubbele datums in evaluateRows", () => {
+    const parsed = parseCsv(fs.readFileSync(DEMO, "utf8"));
+    const duplicated = parsed.rows.map((row) => ({ ...row }));
+    duplicated[3] = { ...duplicated[3], date: duplicated[2].date };
+    const result = evaluateRows(duplicated, "dup");
+    assert.equal(result.ok, false);
+    assert.match(result.error.message, /[Dd]ubbele datum/);
   });
 
   it("houdt eerdere signalen en het eerste deel gelijk als latere rijen wijzigen", () => {
@@ -208,6 +245,22 @@ describe("evaluatie-CLI", () => {
     assert.equal(run.stdout, "");
     assert.match(run.stderr, /Regel 3/);
     assert.match(run.stderr, /kalenderdatum/);
+    assert.equal(run.stderr.includes("Regel 3: Regel 3:"), false);
+  });
+
+  it("zet één Regel-prefix bij een kopfout zonder die prefix in het parserbericht", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "goudkompas-header-"));
+    const filePath = path.join(dir, "kop.csv");
+    fs.writeFileSync(filePath, "datum,slot\n2026-11-02,100\n");
+    try {
+      const run = runCli([filePath]);
+      assert.notEqual(run.status, 0);
+      assert.equal(run.stdout, "");
+      assert.match(run.stderr, /^Regel 1: Ongeldige kop/);
+      assert.equal(run.stderr.includes("Regel 1: Regel 1:"), false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("meldt een ontbrekende of onleesbare invoer", () => {
