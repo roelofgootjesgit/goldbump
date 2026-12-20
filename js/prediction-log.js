@@ -6,11 +6,14 @@ const {
   FUTURE_WINDOW_START,
   FUTURE_WINDOW_END,
   latestOpenSignal,
+  parseUtcTimestamp,
+  utcBoundaryAfter,
+  nextUtcDate,
   evaluateBytes,
 } = require("./dukascopy.js");
 const { actualDirection } = require("./reversal.js");
 
-const LOG_SCHEMA = "goudkompas-prediction-log-1";
+const LOG_SCHEMA = "goudkompas-prediction-log-2";
 
 function sha256Hex(text) {
   return crypto.createHash("sha256").update(text).digest("hex");
@@ -139,47 +142,48 @@ function findOpenPrediction(records, signalDate) {
   return null;
 }
 
+function inFutureWindow(date) {
+  return date >= FUTURE_WINDOW_START && date <= FUTURE_WINDOW_END;
+}
+
 function recordPrediction(options) {
-  const recordedAt = options.recordedAt;
-  if (!recordedAt || typeof recordedAt !== "string") {
-    return fail("recordedAt is verplicht en moet een UTC-tijdstempel zijn.");
+  const recordedAt = parseUtcTimestamp(options.recordedAt);
+  if (!recordedAt) return fail("recordedAt moet een geldig UTC-tijdstempel met Z zijn.");
+  const evaluated = evaluateBytes(options.csvBytes, { sourceLabel: options.sourceLabel });
+  if (!evaluated.ok) return evaluated;
+  // De dag van registratie mag nog niet in de invoer staan.
+  if (evaluated.daily.some(function (day) { return day.date >= recordedAt.date; })) {
+    return fail("De invoer bevat een onvoltooide of toekomstige UTC-dag.");
   }
-  const evaluated = evaluateBytes(options.csvBytes, {
-    sourceLabel: options.sourceLabel,
-  });
-  if (!evaluated.ok) {
-    return evaluated;
+  const days = evaluated.daily.filter(function (day) { return day.date <= FUTURE_WINDOW_END; });
+  const signal = latestOpenSignal(days);
+  if (!signal || !inFutureWindow(signal.date) || !inFutureWindow(nextUtcDate(signal.date))) {
+    return fail("Geen open signaal in het toekomstige venster.");
   }
-  const signal = latestOpenSignal(evaluated.days);
-  if (!signal) {
-    return fail("Geen open signaal op de laatste geselecteerde dag.");
+  const availableAt = utcBoundaryAfter(signal.date);
+  if (recordedAt.epochMs < availableAt || recordedAt.epochMs >= availableAt + 86400000) {
+    return fail("Registreer het signaal op de eerstvolgende UTC-dag.");
   }
-
   const parsedLog = parseLogText(options.logText || "");
-  if (!parsedLog.ok) {
-    return parsedLog;
-  }
-
-  const existing = findOpenPrediction(parsedLog.records, signal.date);
-  if (existing) {
-    return fail(
-      "Er staat al een onbeoordeelde voorspelling voor signaaldatum " +
-        signal.date +
-        ". Eerdere records blijven ongewijzigd."
-    );
-  }
-
+  if (!parsedLog.ok) return parsedLog;
+  const verified = verifyLog(parsedLog.records);
+  if (!verified.ok) return verified;
+  if (parsedLog.records.some(function (record) {
+    return record.type === "prediction" && record.signalDate === signal.date;
+  })) return fail("Voor deze signaaldatum bestaat al een voorspelling. Eerdere records blijven ongewijzigd.");
   const id = sha256Hex(
-    [RULE_VERSION, signal.date, signal.direction, evaluated.report.inputSha256, recordedAt].join("|")
+    [RULE_VERSION, signal.date, signal.direction, evaluated.report.inputSha256, recordedAt.iso].join("|")
   );
-
   return appendRecord(parsedLog.records, {
     type: "prediction",
     id: id,
-    recordedAt: recordedAt,
+    recordedAt: recordedAt.iso,
     ruleVersion: RULE_VERSION,
     previousDate: signal.previousDate,
+    previousMid: signal.previousMid,
     signalDate: signal.date,
+    signalMid: signal.mid,
+    signalLastQuoteTime: signal.lastQuoteTime,
     direction: signal.direction,
     inputSha256: evaluated.report.inputSha256,
     futureWindowStart: FUTURE_WINDOW_START,
@@ -189,86 +193,60 @@ function recordPrediction(options) {
 }
 
 function scorePrediction(options) {
-  const scoredAt = options.scoredAt;
-  if (!scoredAt || typeof scoredAt !== "string") {
-    return fail("scoredAt is verplicht en moet een UTC-tijdstempel zijn.");
-  }
+  const scoredAt = parseUtcTimestamp(options.scoredAt);
+  if (!scoredAt) return fail("scoredAt moet een geldig UTC-tijdstempel met Z zijn.");
   const parsedLog = parseLogText(options.logText || "");
-  if (!parsedLog.ok) {
-    return parsedLog;
-  }
+  if (!parsedLog.ok) return parsedLog;
   const verified = verifyLog(parsedLog.records);
-  if (!verified.ok) {
-    return verified;
-  }
+  if (!verified.ok) return verified;
 
-  const evaluated = evaluateBytes(options.csvBytes, {
-    sourceLabel: options.sourceLabel,
-  });
-  if (!evaluated.ok) {
-    return evaluated;
+  const scoredIds = new Set(parsedLog.records.filter(function (record) {
+    return record.type === "score";
+  }).map(function (record) { return record.predictionId; }));
+  const predictions = parsedLog.records.filter(function (record) { return record.type === "prediction"; });
+  const prediction = options.predictionId
+    ? predictions.find(function (record) { return record.id === options.predictionId; })
+    : predictions.slice().reverse().find(function (record) { return !scoredIds.has(record.id); });
+  if (!prediction) return fail("Geen open voorspelling om te beoordelen.");
+  if (scoredIds.has(prediction.id)) return fail("Deze voorspelling is al beoordeeld. Eerdere records blijven ongewijzigd.");
+  if (prediction.ruleVersion !== RULE_VERSION || !inFutureWindow(prediction.signalDate)) {
+    return fail("De voorspelling valt buiten de regelversie of het toekomstige venster.");
   }
-
-  let prediction = null;
-  if (options.predictionId) {
-    prediction = parsedLog.records.find(function (record) {
-      return record.type === "prediction" && record.id === options.predictionId;
-    });
-  } else {
-    for (let i = parsedLog.records.length - 1; i >= 0; i -= 1) {
-      if (parsedLog.records[i].type === "prediction") {
-        const open = findOpenPrediction(parsedLog.records, parsedLog.records[i].signalDate);
-        if (open) {
-          prediction = open;
-          break;
-        }
-      }
-    }
+  const recordedAt = parseUtcTimestamp(prediction.recordedAt);
+  if (!recordedAt || scoredAt.epochMs < recordedAt.epochMs) {
+    return fail("De beoordeling kan niet vóór de registratie liggen.");
   }
-
-  if (!prediction) {
-    return fail("Geen open voorspelling om te beoordelen.");
+  const evaluated = evaluateBytes(options.csvBytes, { sourceLabel: options.sourceLabel });
+  if (!evaluated.ok) return evaluated;
+  if (evaluated.quotes.some(function (quote) { return quote.epochMs > scoredAt.epochMs; })) {
+    return fail("De invoer bevat quotes na het beoordelingstijdstip.");
   }
-  if (prediction.ruleVersion !== RULE_VERSION) {
-    return fail("De voorspelling gebruikt een andere regelversie.");
+  const days = evaluated.daily.filter(function (day) { return day.date <= FUTURE_WINDOW_END; });
+  const signalIndex = days.findIndex(function (day) { return day.date === prediction.signalDate; });
+  if (signalIndex < 1) return fail("Signaal of vorige dag ontbreekt in de nieuwe lokale reeks.");
+  const previous = days[signalIndex - 1];
+  const current = days[signalIndex];
+  if (previous.date !== prediction.previousDate || previous.mid !== prediction.previousMid ||
+      current.mid !== prediction.signalMid || current.lastQuoteTime !== prediction.signalLastQuoteTime) {
+    return fail("De eerder vastgelegde signaalgegevens zijn gewijzigd.");
   }
-
-  const already = parsedLog.records.some(function (record) {
-    return record.type === "score" && record.predictionId === prediction.id;
-  });
-  if (already) {
-    return fail("Deze voorspelling is al beoordeeld. Eerdere records blijven ongewijzigd.");
-  }
-
-  const days = evaluated.days;
-  const signalIndex = days.findIndex(function (day) {
-    return day.date === prediction.signalDate;
-  });
-  if (signalIndex < 0) {
-    return fail("De signaaldatum ontbreekt in de nieuwe lokale reeks.");
-  }
-  if (signalIndex + 1 >= days.length) {
+  const next = days[signalIndex + 1];
+  if (!next || scoredAt.epochMs < utcBoundaryAfter(next.date)) {
     return {
-      ok: true,
-      pending: true,
-      report: {
-        status: "open",
-        predictionId: prediction.id,
-        signalDate: prediction.signalDate,
-        note: "De volgende waarneming is nog niet bekend. De toekomstige evaluatie blijft open.",
-      },
+      ok: true, pending: true,
+      report: { status: "open", predictionId: prediction.id, signalDate: prediction.signalDate,
+        note: "De volgende volledige UTC-dag is nog niet beschikbaar." },
     };
   }
-
-  const current = days[signalIndex];
-  const next = days[signalIndex + 1];
+  if (recordedAt.epochMs >= utcBoundaryAfter(next.date)) {
+    return fail("De voorspelling is na het doelvenster geregistreerd.");
+  }
   const actual = actualDirection(current.mid, next.mid);
   const excluded = actual === "Gelijk";
-
   return appendRecord(parsedLog.records, {
     type: "score",
     predictionId: prediction.id,
-    scoredAt: scoredAt,
+    scoredAt: scoredAt.iso,
     ruleVersion: RULE_VERSION,
     signalDate: prediction.signalDate,
     targetDate: next.date,
