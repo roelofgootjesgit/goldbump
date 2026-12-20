@@ -27,6 +27,32 @@ Hetzelfde bestand levert dezelfde JSON. De SHA-256 is die van de oorspronkelijke
 
 Zie [docs/EVALUATION_PROTOCOL.md](docs/EVALUATION_PROTOCOL.md) voor de vooraf vastgelegde regel en split.
 
+## Omkeerhypothese
+
+Na de verkennende toets van de vijfwaarnemingenregel toetst een aparte CLI één vaste kortetermijnomkeer: na een daling **Hoger**, na een stijging **Lager**. Bij een gelijke vorige prijs is er geen signaal. v0.2 blijft ongewijzigd.
+
+```bash
+node scripts/evaluate-reversal.js data/omkeer-fictief.csv
+```
+
+De CLI hergebruikt dezelfde parser, leest uitsluitend het lokale `date,close`-bestand en schrijft JSON naar stdout. Ongeldige invoer gaat naar stderr met een niet-nul exitcode. De meegeleverde omkeerreeks is **fictief**.
+
+Het vooraf vastgelegde snapshotvenster is 2025-12-20 tot en met 2026-12-19, alleen maandag tot en met vrijdag. De lokale omzetting gebruikt `day` en `usdGram`, vermenigvuldigt met 31.1034768 en vult ontbrekende dagen niet aan. De CLI filtert dat venster niet opnieuw. Bron, omzetting en beperkingen staan in [docs/REVERSAL_PROTOCOL.md](docs/REVERSAL_PROTOCOL.md).
+
+Bron: [Maelumatii gold history](https://www.maelumatii.com/en/gold-history-data/), [JSON](https://www.maelumatii.com/assets/gold-history.json), CC BY 4.0 volgens de aanbieder; onderliggende exchange-api CC0. Het zijn indicatieve snapshots, geen verhandelbare XAU/USD-slotkoersen. Ruwe brondata horen niet in deze repository. De echte snapshottoets gebeurt lokaal na de codecontrole.
+
+| Veld | Betekenis |
+| --- | --- |
+| `rowCount` / `signalCount` | Waarnemingen en signalen |
+| `excludedNoPreviousCount` | Eerste rij zonder vorige prijs |
+| `excludedEqualPreviousCount` | Gelijke vorige prijs, geen signaal |
+| `comparisonCount` | Signalen met een volgende datum |
+| `excludedEqualNextCount` | Gelijk volgend niveau, beide methoden uitgesloten |
+| `evaluatedCount` | Beoordeelde dagen |
+| `reversalHits` / `alwaysHigherHits` | Treffers op dezelfde dagen |
+| `reversalScore` / `alwaysHigherScore` | Trefferfractie, of `null` |
+| `differencePp` | Verschil in procentpunten, of `null` |
+
 ## CSV-formaat
 
 UTF-8 met kop:
@@ -84,9 +110,10 @@ Het rapport bevat geen bestandspad en geen ruwe koersrijen.
 node --test tests/*.test.js
 node tests/browser-check.js
 node scripts/evaluate.js data/demo-fictief.csv
+node scripts/evaluate-reversal.js data/omkeer-fictief.csv
 ```
 
-De Node-tests dekken de parser, de browserberekening, de vaste evaluatie-uitkomst, omgekeerde rijvolgorde, gewijzigde latere rijen, acht en negen rijen, nul beoordeelbare dagen, fouten met regelnummer en determinisme. `browser-check.js` opent `index.html` via `file://` in headless Chrome, laadt de demo, een geldig CSV-bestand en daarna een ongeldig bestand.
+De Node-tests dekken de parser, de browserberekening, de vaste evaluatie-uitkomst, de omkeerhypothese, omgekeerde rijvolgorde, gewijzigde latere rijen, acht en negen rijen, gelijke vorige en volgende prijzen, nul beoordeelbare dagen, fouten met regelnummer en determinisme. `browser-check.js` opent `index.html` via `file://` in headless Chrome, laadt de demo, een geldig CSV-bestand en daarna een ongeldig bestand.
 
 Handmatige browsercontrole:
 
@@ -103,8 +130,10 @@ Handmatige browsercontrole:
 - De vergelijking meet richting, geen rendement of uitvoerbaarheid.
 - De holdout is een beschrijvende latere periode, geen onafhankelijk winstbewijs.
 - Deze versie gebruikt fictieve fixtures. Een echte markttest vraagt een vooraf gekozen historische reeks met bron, tijdzone, dagdefinitie en gebruiksrechten.
+- De omkeerhypothese is één verkennende richtingstoets. Indicatieve snapshots zijn geen uitvoerbewijs. Een positief resultaat vraagt een nieuwe onafhankelijke bevestiging.
 
 ## Project
 
 Sprint 1: [issue #1](https://github.com/roelofgootjesgit/goldbump/issues/1), [docs/SPRINT_PLAN.md](docs/SPRINT_PLAN.md).  
-Sprint 2: [issue #3](https://github.com/roelofgootjesgit/goldbump/issues/3), [docs/SPRINT_2.md](docs/SPRINT_2.md), [docs/EVALUATION_PROTOCOL.md](docs/EVALUATION_PROTOCOL.md).
+Sprint 2: [issue #3](https://github.com/roelofgootjesgit/goldbump/issues/3), [docs/SPRINT_2.md](docs/SPRINT_2.md), [docs/EVALUATION_PROTOCOL.md](docs/EVALUATION_PROTOCOL.md).  
+Omkeerhypothese: [issue #6](https://github.com/roelofgootjesgit/goldbump/issues/6), [docs/REVERSAL_PROTOCOL.md](docs/REVERSAL_PROTOCOL.md).

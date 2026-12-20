@@ -5,6 +5,7 @@
   "description": "Goudkompas v0.2 — lokale CSV-richtingsdemo en historische evaluatie",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "evaluate": "node scripts/evaluate.js"
+    "evaluate": "node scripts/evaluate.js",
+    "evaluate-reversal": "node scripts/evaluate-reversal.js"
   }
 }
