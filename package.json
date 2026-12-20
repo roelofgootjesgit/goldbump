@@ -1,0 +1,9 @@
+{
+  "name": "goudkompas",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Goudkompas v0.1 — lokale CSV-richtingsdemo",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}
