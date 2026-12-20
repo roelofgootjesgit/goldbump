@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="nl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Goudkompas v0.1 — CSV-richtingsdemo</title>
+    <link rel="stylesheet" href="css/goudkompas.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <p class="eyebrow">Goudkompas v0.1</p>
+      <h1>Richting van de volgende waargenomen handelsdag</h1>
+      <p class="disclaimer" id="disclaimer">
+        Experimentele richtingsschatting op basis van dit bestand. Geen live koers, koersdoel of handelsadvies.
+      </p>
+    </header>
+
+    <main>
+      <section class="panel" aria-labelledby="invoer-titel">
+        <h2 id="invoer-titel">Invoer</h2>
+        <p>
+          Open de fictieve demo of kies lokaal een UTF-8 CSV met kop
+          <code>date,close</code>. De pagina leest het bestand alleen in deze
+          browser. Er is geen server, live koers of externe dienst.
+        </p>
+        <div class="actions">
+          <button type="button" id="demo-button">Fictieve demo laden</button>
+          <label class="file-label" for="csv-input">
+            CSV-bestand kiezen
+            <input
+              id="csv-input"
+              type="file"
+              accept=".csv,text/csv,text/plain"
+            />
+          </label>
+        </div>
+        <p class="source" id="source-label">Nog geen bestand geladen.</p>
+        <p class="hint">
+          Ga uit van één consistente XAU/USD-dagreeks in USD per troy ounce. De
+          twee kolommen bewijzen niet dat het bestand werkelijk goudkoersen
+          bevat. Datumgaten blijven staan; de volgende rij is de volgende
+          waargenomen handelsdag.
+        </p>
+      </section>
+
+      <section
+        class="panel error-panel"
+        id="error-panel"
+        hidden
+        aria-live="assertive"
+      >
+        <h2>Ongeldige invoer</h2>
+        <p id="error-message"></p>
+      </section>
+
+      <section
+        class="panel"
+        id="results-panel"
+        hidden
+        aria-labelledby="resultaat-titel"
+      >
+        <h2 id="resultaat-titel">Resultaat</h2>
+        <p class="demo-flag" id="demo-flag" hidden>
+          Fictieve demo: dit is geen marktresultaat en geen echte XAU/USD-reeks.
+        </p>
+        <p class="sample-flag" id="sample-flag" hidden>Kleine steekproef</p>
+
+        <h3>Laatste signaal</h3>
+        <dl class="grid">
+          <div>
+            <dt>Laatste datum</dt>
+            <dd id="last-date">Niet beschikbaar</dd>
+          </div>
+          <div>
+            <dt>Slotkoers</dt>
+            <dd id="last-close">Niet beschikbaar</dd>
+          </div>
+          <div>
+            <dt>Vijfdaags gemiddelde</dt>
+            <dd id="last-average">Niet beschikbaar</dd>
+          </div>
+          <div>
+            <dt>Richting</dt>
+            <dd id="direction">Niet beschikbaar</dd>
+          </div>
+        </dl>
+        <p class="reason" id="reason"></p>
+        <p class="hint">
+          Het vijfdaags gemiddelde gebruikt het huidige slot en de vier
+          voorgaande slotkoersen. Alleen een slot strikt boven dat gemiddelde
+          geeft Hoger; anders Lager. Afronden gebeurt alleen voor weergave. Er
+          wordt geen kanspercentage voor dit nieuwe signaal gegeven.
+        </p>
+
+        <h3>Historische vergelijking</h3>
+        <p class="hint">
+          Elk signaal wordt pas achteraf vergeleken met het slot op de volgende
+          rij. Het laatste signaal telt niet mee. Een gelijk volgend slot wordt
+          voor Goudkompas en voor altijd hoger uitgesloten. Altijd hoger
+          gebruikt exact dezelfde beoordeelbare dagen.
+        </p>
+        <dl class="grid">
+          <div>
+            <dt>Aantal rijen</dt>
+            <dd id="row-count">Niet beschikbaar</dd>
+          </div>
+          <div>
+            <dt>Vergelijkingen</dt>
+            <dd id="comparison-count">Niet beschikbaar</dd>
+          </div>
+          <div>
+            <dt>Uitgesloten gelijke slotkoersen</dt>
+            <dd id="excluded-equal">Niet beschikbaar</dd>
+          </div>
+          <div>
+            <dt>Beoordeelde dagen</dt>
+            <dd id="evaluated-count">Niet beschikbaar</dd>
+          </div>
+          <div>
+            <dt>Goudkompas</dt>
+            <dd id="gk-score">Niet beschikbaar</dd>
+          </div>
+          <div>
+            <dt>Altijd hoger</dt>
+            <dd id="ah-score">Niet beschikbaar</dd>
+          </div>
+          <div>
+            <dt>Verschil</dt>
+            <dd id="score-diff">Niet beschikbaar</dd>
+          </div>
+          <div>
+            <dt>Testperiode</dt>
+            <dd id="test-period">Niet beschikbaar</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="panel" aria-labelledby="uitleg-titel">
+        <h2 id="uitleg-titel">Uitleg en beperkingen</h2>
+        <ul>
+          <li>
+            De regel is een eenvoudige demonstratie zonder bewezen
+            voorspellende waarde.
+          </li>
+          <li>
+            Een korte steekproef zegt weinig over latere dagen. Bij minder dan
+            30 beoordeelde dagen verschijnt Kleine steekproef.
+          </li>
+          <li>
+            De vergelijking meet richting, geen rendement, kosten of
+            uitvoerbaarheid.
+          </li>
+          <li>
+            CSV-fouten tonen het oorspronkelijke regelnummer waar mogelijk. Bij
+            een fout verdwijnt het vorige resultaat.
+          </li>
+        </ul>
+      </section>
+    </main>
+
+    <script src="js/parser.js"></script>
+    <script src="js/analysis.js"></script>
+    <script src="js/demo.js"></script>
+    <script src="js/format.js"></script>
+    <script src="js/app.js"></script>
+  </body>
+</html>
