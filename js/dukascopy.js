@@ -24,10 +24,11 @@ const FUTURE_WINDOW_END = "2027-12-19";
 
 const COST_ASSUMPTIONS = {
   notionalOunces: 1,
+  maxExitWaitHours: 72,
   commissionUsdPerOuncePerSide: 0,
   slippageUsdPerOuncePerSide: 0,
-  entry: "eerste geldige quote met tijdstempel strikt na het signaalslot",
-  exit: "laatste geldige quote van de doeldag met tijdstempel strikt na de instap",
+  entry: "eerste geldige quote vanaf de UTC-daggrens na de signaaldag",
+  exit: "eerste geldige quote vanaf de UTC-daggrens na de doeldag",
   longFill: "koop tegen ask + slippage, verkoop tegen bid − slippage",
   shortFill: "verkoop tegen bid − slippage, koop tegen ask + slippage",
   beforeCosts: "middenprijs uitstap minus middenprijs instap, in de voorspelde richting",
@@ -593,100 +594,73 @@ function analyzeReversalDays(days) {
   };
 }
 
-function firstQuoteAfter(quotes, epochMs) {
-  for (let i = 0; i < quotes.length; i += 1) {
-    if (quotes[i].epochMs > epochMs) {
-      return quotes[i];
-    }
-  }
-  return null;
+function utcBoundaryAfter(date) {
+  return Date.parse(nextUtcDate(date) + "T00:00:00.000Z");
 }
 
-function lastQuoteOnDateAfter(quotes, date, epochMs) {
-  let found = null;
-  for (let i = 0; i < quotes.length; i += 1) {
-    const quote = quotes[i];
-    if (quote.date === date && quote.epochMs > epochMs) {
-      found = quote;
-    }
+// Quotes zijn door de parser op tijd gesorteerd.
+function firstQuoteAtOrAfter(quotes, epochMs) {
+  let low = 0;
+  let high = quotes.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (quotes[middle].epochMs < epochMs) low = middle + 1;
+    else high = middle;
   }
-  return found;
+  return low < quotes.length ? quotes[low] : null;
 }
 
-function simulateCosts(quotes, days, analysis) {
-  const dayByDate = Object.create(null);
-  for (let i = 0; i < days.length; i += 1) {
-    dayByDate[days[i].date] = days[i];
-  }
-
+function simulateCosts(quotes, days, analysis, options) {
+  const opts = options || {};
+  const commissionRate = opts.commissionUsdPerOuncePerSide ?? 0;
+  const slippage = opts.slippageUsdPerOuncePerSide ?? 0;
+  if (![commissionRate, slippage].every(function (n) {
+    return typeof n === "number" && Number.isFinite(n) && n >= 0;
+  })) throw new RangeError("Commissie en slippage moeten eindige, niet-negatieve getallen zijn.");
+  const assumptions = Object.assign({}, COST_ASSUMPTIONS, {
+    commissionUsdPerOuncePerSide: commissionRate,
+    slippageUsdPerOuncePerSide: slippage,
+  });
+  const commission = commissionRate * assumptions.notionalOunces;
   const trades = [];
   let missingExecutionQuoteCount = 0;
   let pnlBeforeCosts = 0;
   let pnlAfterCosts = 0;
   let completedTradeCount = 0;
 
-  const commission =
-    COST_ASSUMPTIONS.commissionUsdPerOuncePerSide * COST_ASSUMPTIONS.notionalOunces;
-  const slippage = COST_ASSUMPTIONS.slippageUsdPerOuncePerSide;
-
-  for (let i = 0; i < analysis.comparisons.length; i += 1) {
-    const comparison = analysis.comparisons[i];
-    if (comparison.excluded) {
-      continue;
-    }
-
-    const signalDay = dayByDate[comparison.signalDate];
-    const signalEpoch = Date.parse(comparison.signalTime);
-    const entry = firstQuoteAfter(quotes, signalEpoch);
+  // Ook gelijke toekomstige slotprijzen tellen mee in de kostensimulatie.
+  // Uitsluiten op basis van de doelprijs zou de selectie achteraf vertekenen.
+  for (const comparison of analysis.comparisons) {
+    const availableAt = utcBoundaryAfter(comparison.signalDate);
+    const exitFrom = utcBoundaryAfter(comparison.nextDate);
+    const entry = firstQuoteAtOrAfter(quotes, availableAt);
+    const exit = firstQuoteAtOrAfter(quotes, exitFrom);
     const trade = {
       signalDate: comparison.signalDate,
       targetDate: comparison.nextDate,
       predicted: comparison.predicted,
       signalTime: comparison.signalTime,
+      signalAvailableAt: new Date(availableAt).toISOString(),
       entryTime: null,
       exitTime: null,
       missingExecutionQuote: false,
       pnlBeforeCosts: null,
       pnlAfterCosts: null,
     };
-
-    if (!entry) {
+    if (!entry || entry.date !== comparison.nextDate || !exit || exit.epochMs <= entry.epochMs ||
+        exit.epochMs - exitFrom > assumptions.maxExitWaitHours * 3600000) {
       trade.missingExecutionQuote = true;
+      if (entry && entry.date === comparison.nextDate) trade.entryTime = entry.timestamp;
       missingExecutionQuoteCount += 1;
       trades.push(trade);
       continue;
     }
-
-    const exit = lastQuoteOnDateAfter(quotes, comparison.nextDate, entry.epochMs);
-    if (!exit) {
-      trade.missingExecutionQuote = true;
-      trade.entryTime = entry.timestamp;
-      missingExecutionQuoteCount += 1;
-      trades.push(trade);
-      continue;
-    }
-
     trade.entryTime = entry.timestamp;
     trade.exitTime = exit.timestamp;
-
-    let before;
-    let after;
-    if (comparison.predicted === "Hoger") {
-      before = exit.mid - entry.mid;
-      after =
-        exit.bid -
-        slippage -
-        (entry.ask + slippage) -
-        2 * commission;
-    } else {
-      before = entry.mid - exit.mid;
-      after =
-        entry.bid -
-        slippage -
-        (exit.ask + slippage) -
-        2 * commission;
-    }
-
+    const isLong = comparison.predicted === "Hoger";
+    const before = (isLong ? exit.mid - entry.mid : entry.mid - exit.mid) * assumptions.notionalOunces;
+    const after = (isLong ? exit.bid - entry.ask : entry.bid - exit.ask)
+      * assumptions.notionalOunces - 2 * (slippage * assumptions.notionalOunces + commission);
     trade.pnlBeforeCosts = before;
     trade.pnlAfterCosts = after;
     pnlBeforeCosts += before;
@@ -694,16 +668,15 @@ function simulateCosts(quotes, days, analysis) {
     completedTradeCount += 1;
     trades.push(trade);
   }
-
   return {
-    assumptions: COST_ASSUMPTIONS,
-    evaluatedSignalCount: analysis.evaluatedCount,
+    assumptions: assumptions,
+    evaluatedSignalCount: analysis.comparisons.length,
     completedTradeCount: completedTradeCount,
     missingExecutionQuoteCount: missingExecutionQuoteCount,
     pnlBeforeCosts: completedTradeCount === 0 ? null : pnlBeforeCosts,
     pnlAfterCosts: completedTradeCount === 0 ? null : pnlAfterCosts,
     trades: trades,
-    note: COST_ASSUMPTIONS.note,
+    note: assumptions.note,
   };
 }
 
@@ -787,10 +760,7 @@ function evaluateParsed(parsed, inputSha256, options) {
   const daily = aggregateDaily(parsed.quotes);
   const windowed = selectWindowDays(daily);
   const analysis = analyzeReversalDays(windowed.days);
-  const quotesInWindow = parsed.quotes.filter(function (quote) {
-    return inComparisonWindow(quote.date);
-  });
-  const costs = simulateCosts(quotesInWindow, windowed.days, analysis);
+  const costs = simulateCosts(parsed.quotes, windowed.days, analysis, opts.costs);
   const missingDates = missingDatesBetween(windowed.days);
   const lastQuoteTimes = windowed.days.map(function (day) {
     return {
@@ -860,6 +830,8 @@ module.exports = {
   selectWindowDays: selectWindowDays,
   analyzeReversalDays: analyzeReversalDays,
   simulateCosts: simulateCosts,
+  nextUtcDate: nextUtcDate,
+  utcBoundaryAfter: utcBoundaryAfter,
   latestOpenSignal: latestOpenSignal,
   evaluateCsvText: evaluateCsvText,
   evaluateBytes: evaluateBytes,
