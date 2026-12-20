@@ -6,7 +6,6 @@ const path = require("node:path");
 const {
   parseLogText,
   verifyLog,
-  serializeLog,
   recordPrediction,
   scorePrediction,
 } = require("../js/prediction-log.js");
@@ -14,8 +13,8 @@ const {
 function usage() {
   return [
     "Gebruik:",
-    "  node scripts/prediction-log.js record --csv <bestand> --log <log.jsonl> --recorded-at <UTC>",
-    "  node scripts/prediction-log.js score --csv <bestand> --log <log.jsonl> --scored-at <UTC> [--prediction-id <id>]",
+    "  node scripts/prediction-log.js record --csv <bestand> --log <log.jsonl> [--recorded-at <UTC>]",
+    "  node scripts/prediction-log.js score --csv <bestand> --log <log.jsonl> [--scored-at <UTC>] [--prediction-id <id>]",
     "  node scripts/prediction-log.js verify --log <log.jsonl>",
   ].join("\n");
 }
@@ -70,10 +69,37 @@ function parseArgs(argv) {
 }
 
 function readOptional(filePath) {
-  if (!fs.existsSync(filePath)) {
-    return "";
+  try {
+    return fs.readFileSync(filePath, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return "";
+    throw error;
   }
-  return fs.readFileSync(filePath, "utf8");
+}
+
+// Een exclusief slot voorkomt twee gelijktijdige schrijvers. Een achtergebleven
+// slot na een crash moet de gebruiker na controle zelf verwijderen.
+function updateLog(logPath, action) {
+  fs.mkdirSync(path.dirname(logPath), { recursive: true });
+  const lockPath = logPath + ".lock";
+  const lock = fs.openSync(lockPath, "wx");
+  try {
+    const oldText = readOptional(logPath);
+    const result = action(oldText);
+    if (!result.ok || result.pending) return result;
+    const prefix = oldText && !/[\r\n]$/.test(oldText) ? "\n" : "";
+    const fd = fs.openSync(logPath, "a");
+    try {
+      fs.writeSync(fd, prefix + JSON.stringify(result.record) + "\n");
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    return result;
+  } finally {
+    fs.closeSync(lock);
+    fs.unlinkSync(lockPath);
+  }
 }
 
 function main(argv) {
@@ -136,21 +162,27 @@ function main(argv) {
     return;
   }
 
-  const logText = readOptional(logPath);
   let result;
-  if (args.command === "record") {
-    result = recordPrediction({
-      csvBytes: csvBytes,
-      logText: logText,
-      recordedAt: args.recordedAt,
+  try {
+    result = updateLog(logPath, function (logText) {
+      if (args.command === "record") {
+        return recordPrediction({
+          csvBytes: csvBytes, logText: logText,
+          recordedAt: args.recordedAt || new Date().toISOString(),
+        });
+      }
+      return scorePrediction({
+        csvBytes: csvBytes, logText: logText,
+        scoredAt: args.scoredAt || new Date().toISOString(),
+        predictionId: args.predictionId,
+      });
     });
-  } else {
-    result = scorePrediction({
-      csvBytes: csvBytes,
-      logText: logText,
-      scoredAt: args.scoredAt,
-      predictionId: args.predictionId,
-    });
+  } catch (error) {
+    writeError(error.code === "EEXIST"
+      ? "Het log is in gebruik of heeft een achtergebleven slot. Controleer het slot voordat je opnieuw probeert."
+      : "Kan het lokale voorspellingenlog niet lezen of schrijven.");
+    process.exitCode = 1;
+    return;
   }
 
   if (!result.ok) {
@@ -161,15 +193,6 @@ function main(argv) {
 
   if (result.pending) {
     process.stdout.write(JSON.stringify(result.report, null, 2) + "\n");
-    return;
-  }
-
-  try {
-    fs.mkdirSync(path.dirname(logPath), { recursive: true });
-    fs.writeFileSync(logPath, serializeLog(result.records), "utf8");
-  } catch (error) {
-    writeError("Kan het lokale voorspellingenlog niet schrijven.");
-    process.exitCode = 1;
     return;
   }
 
