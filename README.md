@@ -1,10 +1,10 @@
-# Goudkompas v0.1
+# Goudkompas v0.2
 
-Zelfstandige, lokale browserdemo die uit een CSV met dagelijkse slotkoersen de richting van de **volgende waargenomen handelsdag** schat. De pagina vergelijkt die eenvoudige regel historisch met **altijd hoger** op dezelfde beoordeelbare dagen.
+Zelfstandige, lokale browserdemo die uit een CSV met dagelijkse slotkoersen de richting van de **volgende waargenomen handelsdag** schat. Daarnaast kan dezelfde vaste regel lokaal worden geëvalueerd met een CLI die een JSON-rapport schrijft.
 
-Dit is een experimentele rekenregel zonder bewezen voorspellende waarde. De meegeleverde demo is **fictief** en geen marktresultaat.
+De pagina en de CLI vergelijken de regel historisch met **altijd hoger** op dezelfde beoordeelbare dagen. Dit is een experimentele rekenregel zonder bewezen voorspellende waarde. De meegeleverde demo is **fictief** en geen marktresultaat.
 
-## Starten
+## Browserdemo starten
 
 Er is geen server, buildstap of installatie nodig.
 
@@ -12,6 +12,20 @@ Er is geen server, buildstap of installatie nodig.
 2. Klik op **Fictieve demo laden**, of kies zelf een lokaal CSV-bestand.
 
 De pagina doet geen netwerkverzoeken.
+
+## Historische evaluatie
+
+Node.js 20 of hoger, zonder extra pakketten:
+
+```bash
+node scripts/evaluate.js data/demo-fictief.csv
+```
+
+De CLI leest uitsluitend het opgegeven lokale bestand en schrijft JSON naar stdout. Ongeldige invoer gaat naar stderr met een niet-nul exitcode. Bij minder dan negen geldige rijen meldt de CLI dat er onvoldoende rijen zijn voor de vaste tweedeling.
+
+Hetzelfde bestand levert dezelfde JSON. De SHA-256 is die van de oorspronkelijke bestandsbytes. Omgekeerde rijvolgorde geeft dezelfde scores en datums; de hash kan verschillen.
+
+Zie [docs/EVALUATION_PROTOCOL.md](docs/EVALUATION_PROTOCOL.md) voor de vooraf vastgelegde regel en split.
 
 ## CSV-formaat
 
@@ -39,18 +53,40 @@ Vanaf de vijfde waarneming is het vijfdaags gemiddelde het gemiddelde van het hu
 - Slot **strikt boven** het gemiddelde → **Hoger**
 - Anders → **Lager**
 
-Afronden gebeurt alleen in de weergave. Het laatste signaal krijgt geen historische score, omdat de volgende waarneming ontbreekt. Een gelijk volgend slot telt voor geen van beide methoden mee. Bij nul beoordeelde dagen toont de pagina geen percentage. Bij minder dan 30 beoordeelde dagen verschijnt **Kleine steekproef**. Er is geen kanspercentage voor het nieuwe signaal.
+Afronden gebeurt alleen in de weergave. Het laatste signaal krijgt geen historische score, omdat de volgende waarneming ontbreekt. Een gelijk volgend slot telt voor geen van beide methoden mee. Bij nul beoordeelde dagen zijn scores `null` en toont de pagina geen percentage. Bij minder dan 30 beoordeelde dagen verschijnt **Kleine steekproef** in de browser; het JSON-rapport zet per deel `smallSampleWarning` en `warning`. Er is geen kanspercentage voor het nieuwe signaal.
+
+De evaluatie splitst met `splitIndex = floor(0.70 * aantalRijen)` en wijst elke vergelijking toe op de doeldatum. Parameters worden niet op de holdout afgestemd.
+
+## JSON-velden
+
+| Veld | Betekenis |
+| --- | --- |
+| `schemaVersion` | Versie van het rapportschema |
+| `inputSha256` | SHA-256 van de oorspronkelijke bestandsbytes |
+| `disclaimer` | Beperking: beschrijvende vergelijking, geen winstbewijs |
+| `rule` | Vaste vijfwaarnemingenregel, venster, doel en benchmark |
+| `split` | Vaste 70/30-split, `splitIndex`, rij-aantal, datums en holdout-start |
+| `parts.first` / `parts.holdout` | Uitkomst per deel |
+| `dateRange` | Eerste en laatste signaal- en doeldatum van dat deel |
+| `comparisonCount` | Vergelijkingen met een volgende rij |
+| `excludedEqualCount` | Uitgesloten gelijke volgende slotkoersen |
+| `evaluatedCount` | Beoordeelde dagen |
+| `goudkompasHits` / `alwaysHigherHits` | Treffers op dezelfde dagen |
+| `goudkompasScore` / `alwaysHigherScore` | Trefferfractie, of `null` |
+| `differencePp` | Verschil in procentpunten, of `null` |
+| `smallSampleWarning` / `warning` | Waarschuwing bij minder dan 30 beoordeelde dagen |
+
+Het rapport bevat geen bestandspad en geen ruwe koersrijen.
 
 ## Tests
-
-Node.js 20 of hoger, zonder extra pakketten:
 
 ```bash
 node --test tests/*.test.js
 node tests/browser-check.js
+node scripts/evaluate.js data/demo-fictief.csv
 ```
 
-De Node-tests dekken de parser, de vaste demo, omgekeerde rijvolgorde, randgevallen en een toekomstlektest. `browser-check.js` opent `index.html` via `file://` in headless Chrome, laadt de demo, een geldig CSV-bestand en daarna een ongeldig bestand.
+De Node-tests dekken de parser, de browserberekening, de vaste evaluatie-uitkomst, omgekeerde rijvolgorde, gewijzigde latere rijen, acht en negen rijen, nul beoordeelbare dagen, fouten met regelnummer en determinisme. `browser-check.js` opent `index.html` via `file://` in headless Chrome, laadt de demo, een geldig CSV-bestand en daarna een ongeldig bestand.
 
 Handmatige browsercontrole:
 
@@ -65,7 +101,10 @@ Handmatige browsercontrole:
 - Twee kolommen herkennen geen verkeerd instrument, ontbrekende handelsdagen of datakwaliteitsfouten.
 - Een korte steekproef zegt weinig over latere dagen.
 - De vergelijking meet richting, geen rendement of uitvoerbaarheid.
+- De holdout is een beschrijvende latere periode, geen onafhankelijk winstbewijs.
+- Deze versie gebruikt fictieve fixtures. Een echte markttest vraagt een vooraf gekozen historische reeks met bron, tijdzone, dagdefinitie en gebruiksrechten.
 
 ## Project
 
-Bouwopdracht: [issue #1](https://github.com/roelofgootjesgit/goldbump/issues/1). Sprintplan: [docs/SPRINT_PLAN.md](docs/SPRINT_PLAN.md).
+Sprint 1: [issue #1](https://github.com/roelofgootjesgit/goldbump/issues/1), [docs/SPRINT_PLAN.md](docs/SPRINT_PLAN.md).  
+Sprint 2: [issue #3](https://github.com/roelofgootjesgit/goldbump/issues/3), [docs/SPRINT_2.md](docs/SPRINT_2.md), [docs/EVALUATION_PROTOCOL.md](docs/EVALUATION_PROTOCOL.md).
