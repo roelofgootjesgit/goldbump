@@ -26,7 +26,8 @@ const {
 
 const ROOT = path.resolve(__dirname, "..");
 const FIXTURE = path.join(ROOT, "data", "dukascopy-fictief.csv");
-const FOLLOW_UP = path.join(ROOT, "data", "dukascopy-fictief-vervolg.csv");
+const FORWARD_FIXTURE = path.join(ROOT, "data", "dukascopy-vooruit-fictief.csv");
+const FORWARD_FOLLOW_UP = path.join(ROOT, "data", "dukascopy-vooruit-fictief-vervolg.csv");
 const CLI = path.join(ROOT, "scripts", "evaluate-dukascopy.js");
 const LOG_CLI = path.join(ROOT, "scripts", "prediction-log.js");
 const V02_CLI = path.join(ROOT, "scripts", "evaluate.js");
@@ -214,26 +215,49 @@ describe("dukascopy omkeer en kosten", () => {
     ]);
   });
 
-  it("rekent kosten met bid/ask zonder de spread dubbel af te trekken", () => {
-    const result = evaluateBytes(readBytes(FIXTURE));
-    const costs = result.costs;
-    assert.equal(COST_ASSUMPTIONS.commissionUsdPerOuncePerSide, 0);
-    assert.equal(COST_ASSUMPTIONS.slippageUsdPerOuncePerSide, 0);
-    assert.equal(costs.completedTradeCount, 3);
-    assert.equal(costs.missingExecutionQuoteCount, 0);
-    assert.equal(costs.trades[0].entryTime, "2026-03-04T00:00:00.000Z");
-    assert.equal(costs.trades[0].exitTime, "2026-03-04T21:00:00.000Z");
-    assert.equal(costs.trades[0].pnlBeforeCosts, 1);
-    assert.ok(Math.abs(costs.trades[0].pnlAfterCosts - 0.6) < 1e-9);
-    assert.equal(costs.trades[1].predicted, "Lager");
-    assert.equal(costs.trades[1].entryTime, "2026-03-09T10:00:00.000Z");
-    assert.equal(costs.trades[1].exitTime, "2026-03-09T21:00:00.000Z");
-    assert.equal(costs.trades[1].pnlBeforeCosts, 2);
-    assert.ok(Math.abs(costs.trades[1].pnlAfterCosts - 1.6) < 1e-9);
-    assert.equal(costs.pnlBeforeCosts, 1);
-    assert.ok(Math.abs(costs.pnlAfterCosts - -0.2) < 1e-9);
-    const spreadOnce = costs.trades[0].pnlBeforeCosts - costs.trades[0].pnlAfterCosts;
-    assert.ok(Math.abs(spreadOnce - 0.4) < 1e-9);
+  it("rekent uitvoer na UTC-daggrenzen met bid/ask zonder dubbele spread", () => {
+    const text = csvFrom([
+      "2026-03-02T21:00:00Z,2000,2000.4",
+      "2026-03-03T21:00:00Z,1990,1990.4",
+      "2026-03-04T00:00:00Z,1991,1991.4",
+      "2026-03-04T21:00:00Z,1995,1995.4",
+      "2026-03-05T00:00:00Z,1996,1996.4",
+    ]);
+    const result = evaluateBytes(Buffer.from(text), {
+      costs: { commissionUsdPerOuncePerSide: 0.1, slippageUsdPerOuncePerSide: 0.2 }
+    });
+    const trade = result.costs.trades[0];
+    assert.equal(trade.signalAvailableAt, "2026-03-04T00:00:00.000Z");
+    assert.equal(trade.entryTime, "2026-03-04T00:00:00.000Z");
+    assert.equal(trade.exitTime, "2026-03-05T00:00:00.000Z");
+    assert.ok(Math.abs(trade.pnlBeforeCosts - 5) < 1e-9);
+    assert.ok(Math.abs(trade.pnlAfterCosts - 4) < 1e-9);
+    assert.throws(() => evaluateBytes(Buffer.from(text), { costs: { slippageUsdPerOuncePerSide: -1 } }), RangeError);
+  });
+
+  it("neemt ook gelijke toekomstige slotprijzen mee in het kostenscenario", () => {
+    const text = csvFrom([
+      "2026-03-02T21:00:00Z,2000,2000.4",
+      "2026-03-03T21:00:00Z,1990,1990.4",
+      "2026-03-04T00:00:00Z,1991,1991.4",
+      "2026-03-04T21:00:00Z,1990,1990.4",
+      "2026-03-05T00:00:00Z,1992,1992.4",
+    ]);
+    const result = evaluateBytes(Buffer.from(text));
+    assert.equal(result.analysis.comparisons[0].excluded, true);
+    assert.equal(result.costs.trades[0].signalDate, "2026-03-03");
+    assert.equal(result.costs.trades[0].missingExecutionQuote, false);
+  });
+
+  it("gebruikt geen willekeurig late uitvoerquote na een datagat", () => {
+    const text = csvFrom([
+      "2026-03-02T21:00:00Z,2000,2000.4",
+      "2026-03-03T21:00:00Z,1990,1990.4",
+      "2026-03-04T21:00:00Z,1995,1995.4",
+      "2026-03-10T00:00:00Z,1996,1996.4",
+    ]);
+    const result = evaluateBytes(Buffer.from(text));
+    assert.equal(result.costs.trades[0].missingExecutionQuote, true);
   });
 
   it("rapporteert ontbrekende uitvoerquotes", () => {
@@ -315,30 +339,30 @@ describe("dukascopy rapport en CLI", () => {
 describe("voorspellingenlog", () => {
   it("legt een voorspelling vast, laat eerdere records ongewijzigd en scoort later", () => {
     const recorded = recordPrediction({
-      csvBytes: readBytes(FIXTURE),
+      csvBytes: readBytes(FORWARD_FIXTURE),
       logText: "",
-      recordedAt: "2026-03-10T22:00:00.000Z",
+      recordedAt: "2026-12-21T00:01:00.000Z",
     });
     assert.equal(recorded.ok, true, recorded.error && recorded.error.message);
     assert.equal(recorded.record.type, "prediction");
     assert.equal(recorded.record.direction, "Hoger");
-    assert.equal(recorded.record.signalDate, "2026-03-10");
+    assert.equal(recorded.record.signalDate, "2026-12-20");
     assert.equal(recorded.record.ruleVersion, "short-term-reversal-dukascopy-1");
     const firstLog = serializeLog(recorded.records);
 
     const pending = scorePrediction({
-      csvBytes: readBytes(FIXTURE),
+      csvBytes: readBytes(FORWARD_FIXTURE),
       logText: firstLog,
-      scoredAt: "2026-03-10T23:00:00.000Z",
+      scoredAt: "2026-12-21T01:00:00.000Z",
     });
     assert.equal(pending.ok, true, pending.error && pending.error.message);
     assert.equal(pending.pending, true);
     assert.equal(pending.report.status, "open");
 
     const scored = scorePrediction({
-      csvBytes: readBytes(FOLLOW_UP),
+      csvBytes: readBytes(FORWARD_FOLLOW_UP),
       logText: firstLog,
-      scoredAt: "2026-03-11T22:00:00.000Z",
+      scoredAt: "2026-12-22T00:01:00.000Z",
     });
     assert.equal(scored.ok, true, scored.error && scored.error.message);
     assert.equal(scored.record.type, "score");
@@ -356,19 +380,41 @@ describe("voorspellingenlog", () => {
     assert.equal(broken.ok, false);
   });
 
+  it("weigert ongeldige, late en historische registraties", () => {
+    const input = readBytes(FORWARD_FIXTURE);
+    assert.equal(recordPrediction({ csvBytes: input, recordedAt: "ongeldig" }).ok, false);
+    assert.equal(recordPrediction({ csvBytes: input, recordedAt: "2026-12-20T23:59:59Z" }).ok, false);
+    assert.equal(recordPrediction({ csvBytes: input, recordedAt: "2026-12-22T00:00:00Z" }).ok, false);
+    assert.equal(recordPrediction({ csvBytes: readBytes(FORWARD_FOLLOW_UP), recordedAt: "2026-12-21T00:01:00Z" }).ok, false);
+    assert.equal(recordPrediction({ csvBytes: readBytes(FIXTURE), recordedAt: "2026-03-11T00:01:00Z" }).ok, false);
+  });
+
+  it("wacht op het volledige doelslot en weigert gewijzigde signaaldata", () => {
+    const recorded = recordPrediction({ csvBytes: readBytes(FORWARD_FIXTURE), recordedAt: "2026-12-21T00:01:00Z" });
+    const logText = serializeLog(recorded.records);
+    const pending = scorePrediction({ csvBytes: readBytes(FORWARD_FOLLOW_UP), logText, scoredAt: "2026-12-21T22:00:00Z" });
+    assert.equal(pending.pending, true);
+    assert.equal(scorePrediction({ csvBytes: readBytes(FORWARD_FOLLOW_UP), logText, scoredAt: "2026-12-21T20:00:00Z" }).ok, false);
+    assert.equal(scorePrediction({ csvBytes: readBytes(FORWARD_FOLLOW_UP), logText, scoredAt: "ongeldig" }).ok, false);
+    const changed = Buffer.from(fs.readFileSync(FORWARD_FOLLOW_UP, "utf8").replace("1990.00,1990.40", "1989.00,1989.40"));
+    const scored = scorePrediction({ csvBytes: changed, logText, scoredAt: "2026-12-22T00:01:00Z" });
+    assert.equal(scored.ok, false);
+    assert.match(scored.error.message, /gewijzigd/);
+  });
+
   it("weigert een tweede open voorspelling voor dezelfde signaaldatum", () => {
     const first = recordPrediction({
-      csvBytes: readBytes(FIXTURE),
+      csvBytes: readBytes(FORWARD_FIXTURE),
       logText: "",
-      recordedAt: "2026-03-10T22:00:00.000Z",
+      recordedAt: "2026-12-21T00:01:00.000Z",
     });
     const second = recordPrediction({
-      csvBytes: readBytes(FIXTURE),
+      csvBytes: readBytes(FORWARD_FIXTURE),
       logText: serializeLog(first.records),
-      recordedAt: "2026-03-10T22:05:00.000Z",
+      recordedAt: "2026-12-21T00:05:00.000Z",
     });
     assert.equal(second.ok, false);
-    assert.match(second.error.message, /onbeoordeelde voorspelling/);
+    assert.match(second.error.message, /al een voorspelling/);
   });
 
   it("schrijft en verifieert het log via de CLI", () => {
@@ -379,11 +425,11 @@ describe("voorspellingenlog", () => {
         [
           "record",
           "--csv",
-          "data/dukascopy-fictief.csv",
+          "data/dukascopy-vooruit-fictief.csv",
           "--log",
           logPath,
           "--recorded-at",
-          "2026-03-10T22:00:00.000Z",
+          "2026-12-21T00:01:00.000Z",
         ],
         LOG_CLI
       );
@@ -392,11 +438,11 @@ describe("voorspellingenlog", () => {
         [
           "score",
           "--csv",
-          "data/dukascopy-fictief.csv",
+          "data/dukascopy-vooruit-fictief.csv",
           "--log",
           logPath,
           "--scored-at",
-          "2026-03-10T23:00:00.000Z",
+          "2026-12-21T01:00:00.000Z",
         ],
         LOG_CLI
       );
@@ -406,11 +452,11 @@ describe("voorspellingenlog", () => {
         [
           "score",
           "--csv",
-          "data/dukascopy-fictief-vervolg.csv",
+          "data/dukascopy-vooruit-fictief-vervolg.csv",
           "--log",
           logPath,
           "--scored-at",
-          "2026-03-11T22:00:00.000Z",
+          "2026-12-22T00:01:00.000Z",
         ],
         LOG_CLI
       );
