@@ -60,14 +60,16 @@ Aparte lokale kern voor bid/ask-quotes. De bestaande demo, v0.2-evaluatie en omk
 ```bash
 node scripts/evaluate-dukascopy.js data/dukascopy-fictief.csv
 node scripts/evaluate-dukascopy.js data/dukascopy-fictief.csv --html local-data/rapport.html
-node scripts/prediction-log.js record --csv data/dukascopy-fictief.csv --log local-data/predictions.jsonl --recorded-at 2026-03-10T22:00:00.000Z
-node scripts/prediction-log.js score --csv data/dukascopy-fictief-vervolg.csv --log local-data/predictions.jsonl --scored-at 2026-03-11T22:00:00.000Z
+node scripts/prediction-log.js record --csv data/dukascopy-vooruit-fictief.csv --log local-data/predictions.jsonl --recorded-at 2026-12-21T00:01:00.000Z
+node scripts/prediction-log.js score --csv data/dukascopy-vooruit-fictief-vervolg.csv --log local-data/predictions.jsonl --scored-at 2026-12-22T00:01:00.000Z
 node scripts/prediction-log.js verify --log local-data/predictions.jsonl
 ```
 
+De voorspellingenvoorbeelden gebruiken fictieve data en expliciete testtijden. Zonder tijdoptie gebruikt de CLI de lokale klok. Voor bewijs van registratie is een apart vertrouwd tijd- of hashanker nodig.
+
 Open `local-data/rapport.html` daarna lokaal in de browser. Het rapport gebruikt geen externe scripts of netwerkverzoeken. Echte exports horen in `local-data/` en niet in Git.
 
-De CLI aggregeert per UTC-dag de laatste quote vóór de volgende daggrens, filtert het venster 2025-12-20 t/m 2026-12-19 zonder weekendaanvulling, en vergelijkt de vaste omkeerregel met altijd hoger. Het kostenscenario gebruikt de eerste quote na het signaal en de laatste latere quote van de doeldag. Spread zit in bid/ask en wordt niet dubbel afgetrokken.
+De CLI aggregeert per UTC-dag de laatste quote vóór de volgende daggrens, filtert het venster 2025-12-20 t/m 2026-12-19 zonder weekendaanvulling, en vergelijkt de vaste omkeerregel met altijd hoger. Het kostenscenario gebruikt de eerste quote vanaf de UTC-daggrens na de signaaldag en na de doeldag. Een uitstap later dan 72 uur na de grens geldt als ontbrekend. Commissie en slippage zijn instelbaar met `--commission` en `--slippage` in USD per ounce per zijde, standaard nul. Spread zit in bid/ask en wordt niet dubbel afgetrokken.
 
 De meegeleverde Dukascopy-bestanden zijn **fictief**. Er is in deze bouwstap geen geverifieerd Dukascopy-bronbestand; de echte toets blijft open. Zie [docs/DUKASCOPY_PROTOCOL.md](docs/DUKASCOPY_PROTOCOL.md).
 
@@ -162,7 +164,7 @@ Handmatige browsercontrole:
 - Deze versie gebruikt fictieve fixtures. Een echte markttest vraagt een vooraf gekozen historische reeks met bron, tijdzone, dagdefinitie en gebruiksrechten.
 - De omkeerhypothese is één verkennende richtingstoets. Indicatieve snapshots zijn geen uitvoerbewijs. Een positief resultaat vraagt een nieuwe onafhankelijke bevestiging.
 - De Dukascopy-kern leest alleen het geteste UTC-CSV-formaat. Widget- of `.bi5`-bestanden worden niet rechtstreeks ondersteund. Zonder geverifieerd lokaal bronbestand is de echte Dukascopy-toets niet gedraaid.
-- Het kostenscenario is een simulatie met vaste aannames, geen uitvoerbewijs.
+- Het kostenscenario is een simulatie met instelbare kosten en standaard nul commissie en slippage, geen uitvoerbewijs.
 
 ## Project
 
