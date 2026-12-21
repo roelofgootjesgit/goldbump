@@ -6,6 +6,8 @@
   "scripts": {
     "test": "node --test tests/*.test.js",
     "evaluate": "node scripts/evaluate.js",
-    "evaluate-reversal": "node scripts/evaluate-reversal.js"
+    "evaluate-reversal": "node scripts/evaluate-reversal.js",
+    "evaluate-dukascopy": "node scripts/evaluate-dukascopy.js",
+    "prediction-log": "node scripts/prediction-log.js"
   }
 }
